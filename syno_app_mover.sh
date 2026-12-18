@@ -23,7 +23,7 @@
 #
 #------------------------------------------------------------------------------
 
-scriptver="v4.2.104"
+scriptver="v4.2.105"
 script=Synology_app_mover
 repo="007revad/Synology_app_mover"
 scriptname=syno_app_mover
@@ -1268,6 +1268,15 @@ copy_dir_dsm6(){
     fi
 }
 
+bkp_has_pkg_level(){ 
+    # Returns 0 if backup folder $1 has the layout made by older cp versions
+    # i.e. its only entry is a folder named $2 (the package name)
+    # $1 is backup folder path (${bkpath}/@appdata etc)
+    # $2 is package name
+    [[ -d "${1:?}/${2:?}" ]] || return 1
+    [[ $(find "$1" -mindepth 1 -maxdepth 1 | wc -l) -eq 1 ]]
+}
+
 copy_dir(){ 
     # Used by package backup and restore
     [ "$trace" == "yes" ] && echo "${FUNCNAME[0]} called from ${FUNCNAME[1]}" |& tee -a "$logfile"
@@ -1276,6 +1285,7 @@ copy_dir(){
     local pack
     local packshow
     local extras
+    local convertdir
     if [[ $2 == "extras" ]]; then
         #pack=""
         extras="/extras"
@@ -1289,7 +1299,9 @@ copy_dir(){
         if [[ $2 == "extras" ]] && [[ ! -d "${bkpath:?}/extras" ]]; then
             mkdir -m 700 "${bkpath:?}/extras"
         fi
-        create_dir "/${sourcevol:?}/${1:?}$pack" "${bkpath:?}${extras}/${1:?}"
+        # Create @folder in the backup with the same permissions as the original @folder
+        # (for packages, rsync creates the <pkg-name> folder with its original owner and permissions)
+        create_dir "/${sourcevol:?}/${1:?}" "${bkpath:?}${extras}/${1:?}"
         #if ! is_empty "/${sourcevol:?}/${1:?}$pack"; then
             if [[ $2 == "extras" ]]; then
                 # If string is too long progbar gets messed up
@@ -1314,8 +1326,20 @@ copy_dir(){
                 progstatus "$?" "$string" "line ${LINENO}"
             else
                 # If string is too long progbar gets messed up
+                # A v4.2.10x backup has the package's files directly in ${bkpath}/@folder.
+                # Move them into ${bkpath}/@folder/<pkg-name> so rsync only has to
+                # update the backup, and no files are left outside <pkg-name>.
+                if ! is_empty "${bkpath:?}/${1:?}" && ! bkp_has_pkg_level "${bkpath:?}/${1:?}" "${pkg:?}"; then
+                    echo "Converting old backup of ${1} to the <pkg-name> layout" >> "$logfile"
+                    convertdir="${bkpath:?}/${1:?}/.app_mover_convert"
+                    mkdir -p "$convertdir" |& tee -a "$logfile"
+                    find "${bkpath:?}/${1:?}" -mindepth 1 -maxdepth 1 ! -name ".app_mover_convert" \
+                        -exec mv -f -- {} "$convertdir"/ \; |& tee -a "$logfile"
+                    mv -f -- "$convertdir" "${bkpath:?}/${1:?}${pack:?}" |& tee -a "$logfile"
+                fi
+
                 #cp -prf "/${sourcevol:?}/${1:?}$pack" "${bkpath:?}${extras}/${1:?}" |& tee -a "$logfile" &
-                rsync -q -aHX --delete --compress-level=0 "/${sourcevol:?}/${1:?}$pack"/ "${bkpath:?}${extras}/${1:?}" |& tee -a "$logfile" &
+                rsync -q -aHX --delete --compress-level=0 "/${sourcevol:?}/${1:?}$pack"/ "${bkpath:?}/${1:?}${pack:?}" |& tee -a "$logfile" &
                 pid=$!
                 string="${action} /${sourcevol}/${1}/${Cyan}$pkg${Off}"
                 echo "${action} /${sourcevol}/${1}/$pkg" >> "$logfile"
@@ -1326,8 +1350,28 @@ copy_dir(){
         #fi
     elif [[ ${mode,,} == "restore" ]]; then
         #if [[ -d "${bkpath}/$1" ]]; then
-            # If string is too long progbar gets messed up
-            cp -prf "${bkpath:?}${extras}/${1:?}" "${targetvol:?}" |& tee -a "$logfile" &
+            # Nothing to restore if the package's folder was empty when backed up
+            # (empty folders are backed up as an empty ${bkpath}/@folder)
+            if [[ -z "$extras" ]] && is_empty "${bkpath:?}/${1:?}"; then
+                echo "Skipping ${1}/${packshow} as it was empty when backed up" |& tee -a "$logfile"
+                return
+            fi
+
+            # Older versions (cp) backed up to ${bkpath}/@folder/<pkg-name>  (only if folder had data)
+            # v4.2.10x (rsync) backed up to    ${bkpath}/@folder (no <pkg-name> level)
+            # This version backs up to         ${bkpath}/@folder/<pkg-name>
+            # Extras (@docker etc) are always  ${bkpath}/extras/@folder
+            if [[ -n "$extras" ]]; then
+                # If string is too long progbar gets messed up
+                cp -prf "${bkpath:?}${extras}/${1:?}" "${targetvol:?}" |& tee -a "$logfile" &
+            elif bkp_has_pkg_level "${bkpath:?}/${1:?}" "${pkg:?}"; then
+                # Copy only the <pkg-name> folder so @folder's owner and permissions aren't changed
+                cp -prf "${bkpath:?}/${1:?}${pack}" "${targetvol:?}/${1:?}" |& tee -a "$logfile" &
+            else
+                # Backup has no <pkg-name> level so add it back.
+                # "/." copies the contents and the <pkg-name> folder's own owner/perms
+                cp -prf "${bkpath:?}/${1:?}/." "${targetvol:?}/${1:?}${pack}" |& tee -a "$logfile" &
+            fi
             pid=$!
             if [[ -n "$extras" ]]; then
                 string="${action} $1 to $targetvol"

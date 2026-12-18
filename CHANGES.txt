@@ -1,3 +1,6 @@
+v4.2.105
+- Bug fix for not restoring files into their correct folder. Issue #253
+
 v4.2.104
 - Bug fix for printing "Using auto Backup mode" twice when scheduled to backup with --auto option.
 
