@@ -2887,6 +2887,9 @@ backup_extras(){
                 "for recovery if the ${mode,,} fails."
             echo -e "NOTE: A backup of $1 is required"\
                 "for recovery if the ${mode,,} fails." >> "$logfile"
+            if [[ $1 == "@docker" ]]; then
+                echo "If you choose yes, $extrabakvol/@docker_backup will be kept for recovery until you remove it." |& tee -a "$logfile"
+            fi
             echo -e "Do you want to ${Yellow}backup${Off} the"\
                 "${Cyan}$1${Off} folder on $extrabakvol? [y/n]"
             echo -e "Do you want to backup the"\

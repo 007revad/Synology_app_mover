@@ -312,6 +312,12 @@ On the positive side, by moving the database to the Btrfs volume, you'll free up
 
 For more details, check out this [GitHub discussion](https://github.com/007revad/Synology_app_mover/discussions/200).
 
+### After moving Container Manager
+
+If you choose to back up `@docker` during a move, the script keeps `@docker_backup` on the original volume for recovery. The original `@docker` directory may also remain. These folders can be hidden in File Station.
+
+Before removing the backup, verify that Container Manager and your containers work on the new volume and that you no longer need the recovery copy.
+
 ### Video - moving Container Manager
 
 <!-- https://github.com/007revad/Synology_app_mover/assets/39733752/8373dc38-2271-45bd-93f5-357669b7ec40 -->
